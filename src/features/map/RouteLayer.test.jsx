@@ -241,7 +241,7 @@ describe('RouteLayer', () => {
     );
   });
 
-  test('con «Evitar el viento» pinta la ruta elegida por tramos, de resguardado a viento de cara', () => {
+  test('con «Evitar el viento» pinta la ruta por tramos, de resguardado a viento de cara', () => {
     const geometry = {
       type: 'LineString',
       coordinates: [
@@ -255,7 +255,7 @@ describe('RouteLayer', () => {
       { from: 1, to: 2, exposure: 100 },
     ];
 
-    render(<RouteLayer fastestGeometry={geometry} windStretches={stretches} />);
+    render(<RouteLayer fastestGeometry={geometry} fastestWindStretches={stretches} />);
 
     const colours = screen
       .getAllByTestId('route-line')
@@ -273,9 +273,51 @@ describe('RouteLayer', () => {
     };
 
     render(
-      <RouteLayer fastestGeometry={geometry} windStretches={[{ from: 0, to: 1, exposure: 0 }]} />
+      <RouteLayer
+        fastestGeometry={geometry}
+        fastestWindStretches={[{ from: 0, to: 1, exposure: 0 }]}
+      />
     );
 
     expect(screen.getAllByTestId('route-line')).toHaveLength(1);
+  });
+
+  test('con las dos rutas pinta las dos por viento, la más rápida discontinua y más fina', () => {
+    const fastest = {
+      type: 'LineString',
+      coordinates: [
+        [-0.8891, 41.6488],
+        [-0.882, 41.652],
+      ],
+    };
+    const shaded = {
+      type: 'LineString',
+      coordinates: [
+        [-0.8891, 41.6488],
+        [-0.885, 41.653],
+      ],
+    };
+
+    render(
+      <RouteLayer
+        fastestGeometry={fastest}
+        shadedGeometry={shaded}
+        selectedRouteType="shaded"
+        fastestWindStretches={[{ from: 0, to: 1, exposure: 100 }]}
+        shadedWindStretches={[
+          { from: 0, to: 1, exposure: 0 },
+          { from: 0, to: 1, exposure: 50 },
+        ]}
+      />
+    );
+
+    const lines = screen
+      .getAllByTestId('route-line')
+      .map((line) => JSON.parse(line.dataset.options));
+    const fastestWind = lines.find((line) => line.color === 'rgb(59, 31, 138)');
+    const shadedWind = lines.find((line) => line.color === 'rgb(43, 123, 196)');
+    expect(fastestWind).toMatchObject({ dashArray: '8 7', weight: 4 });
+    expect(shadedWind.dashArray).toBeUndefined();
+    expect(shadedWind.weight).toBe(6);
   });
 });

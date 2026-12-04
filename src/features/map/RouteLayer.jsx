@@ -107,12 +107,51 @@ function RouteBounds({ positions, minPositions = 2, maxZoom = 17 }) {
   return null;
 }
 
+function windLinesOf(geometry, stretches) {
+  if (!stretches || isCalmWind(stretches)) return [];
+  return windStretchLines(geometry, stretches).map((line) => ({
+    ...line,
+    positions: geometryToPositions({ type: 'LineString', coordinates: line.coordinates }),
+  }));
+}
+
+// The route by wind: a white border under the colours, so the light ones are seen over the map.
+// Next to the alternative, the fastest one stays dashed and thinner, so both can be told apart.
+function WindLines({ lines, id, dashed = false }) {
+  if (!lines.length) return null;
+  const weight = dashed ? 4 : 6;
+  return (
+    <>
+      <Polyline
+        interactive={false}
+        pathOptions={{ ...SHADED_STYLE, color: '#ffffff', opacity: 1, weight: weight + 3 }}
+        positions={lines.map((line) => line.positions)}
+      />
+      {lines.map((line, index) => (
+        <Polyline
+          key={`${id}-${index}`}
+          interactive={false}
+          pathOptions={{
+            ...SHADED_STYLE,
+            color: line.color,
+            opacity: 1,
+            weight,
+            ...(dashed ? { dashArray: FASTEST_STYLE.dashArray } : {}),
+          }}
+          positions={line.positions}
+        />
+      ))}
+    </>
+  );
+}
+
 export function RouteLayer({
   fastestGeometry,
   shadedGeometry,
   selectedRouteType = 'fastest',
   selectedStepGeometry = null,
-  windStretches = null,
+  fastestWindStretches = null,
+  shadedWindStretches = null,
 }) {
   const stepPositions = useMemo(
     () => geometryToPositions(selectedStepGeometry),
@@ -120,15 +159,16 @@ export function RouteLayer({
   );
   const fastestPositions = useMemo(() => geometryToPositions(fastestGeometry), [fastestGeometry]);
   const shadedPositions = useMemo(() => geometryToPositions(shadedGeometry), [shadedGeometry]);
-  // «Evitar el viento»: the selected route painted by stretches, from sheltered to wind in the face.
-  const windLines = useMemo(() => {
-    if (!windStretches || isCalmWind(windStretches)) return [];
-    const geometry = selectedRouteType === 'shaded' ? shadedGeometry : fastestGeometry;
-    return windStretchLines(geometry, windStretches).map((line) => ({
-      ...line,
-      positions: geometryToPositions({ type: 'LineString', coordinates: line.coordinates }),
-    }));
-  }, [windStretches, selectedRouteType, shadedGeometry, fastestGeometry]);
+  // «Evitar el viento»: each route painted by stretches, from sheltered to wind in the face.
+  const fastestWindLines = useMemo(
+    () => windLinesOf(fastestGeometry, fastestWindStretches),
+    [fastestGeometry, fastestWindStretches]
+  );
+  const shadedWindLines = useMemo(
+    () => windLinesOf(shadedGeometry, shadedWindStretches),
+    [shadedGeometry, shadedWindStretches]
+  );
+  const hasAlternative = shadedPositions.length >= 2;
   const allPositions = useMemo(
     () => [...fastestPositions, ...shadedPositions],
     [fastestPositions, shadedPositions]
@@ -167,22 +207,8 @@ export function RouteLayer({
           positions={shadedPositions}
         />
       )}
-      {windLines.length > 0 && (
-        // White border under the colours, so the light ones are seen over the map.
-        <Polyline
-          interactive={false}
-          pathOptions={{ ...SHADED_STYLE, color: '#ffffff', opacity: 1, weight: 9 }}
-          positions={windLines.map((line) => line.positions)}
-        />
-      )}
-      {windLines.map((line, index) => (
-        <Polyline
-          key={`wind-${index}`}
-          interactive={false}
-          pathOptions={{ ...SHADED_STYLE, color: line.color, opacity: 1, weight: 6 }}
-          positions={line.positions}
-        />
-      ))}
+      <WindLines lines={fastestWindLines} id="wind-fastest" dashed={hasAlternative} />
+      <WindLines lines={shadedWindLines} id="wind-shaded" />
       {stepPositions.length >= 2 && (
         <Polyline interactive={false} pathOptions={SELECTED_STEP_STYLE} positions={stepPositions} />
       )}

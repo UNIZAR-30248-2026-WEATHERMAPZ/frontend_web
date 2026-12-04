@@ -4,12 +4,14 @@ import Map3DView from './Map3DView.jsx';
 import { getShadowArea } from '../../services/api/shadowsApi.js';
 
 const mockSources = {};
+const mockMarkers = [];
 const mockMap = {
   addControl: jest.fn(),
   addSource: jest.fn((id) => {
     mockSources[id] = { setData: jest.fn() };
   }),
   addLayer: jest.fn(),
+  setLayoutProperty: jest.fn(),
   getSource: (id) => mockSources[id],
   centre: { lat: 41.65, lng: -0.88 },
   getCenter: () => mockMap.centre,
@@ -33,6 +35,13 @@ jest.mock(
   () => ({
     Map: jest.fn(() => mockMap),
     NavigationControl: jest.fn(),
+    Marker: jest.fn(({ element, anchor }) => {
+      const marker = { element, anchor, remove: jest.fn() };
+      marker.setLngLat = jest.fn((lngLat) => Object.assign(marker, { lngLat }) && marker);
+      marker.addTo = jest.fn(() => marker);
+      mockMarkers.push(marker);
+      return marker;
+    }),
     setWorkerUrl: jest.fn(),
   }),
   // The package only exports ES modules, which the Jest resolver does not see.
@@ -198,5 +207,82 @@ describe('Map3DView', () => {
     const data = mockSources.wind.setData.mock.calls.at(-1)[0];
     expect(data.features.map((feature) => feature.geometry.coordinates.length)).toEqual([2, 2]);
     expect(screen.getByText(/Viento de cara/)).toBeInTheDocument();
+  });
+
+  it('draws the routes above the buildings and the origin and destination as pins', async () => {
+    getShadowArea.mockResolvedValue(area);
+    mockMarkers.length = 0;
+    mockMap.addLayer.mockClear();
+    const line = {
+      type: 'LineString',
+      coordinates: [
+        [-0.88, 41.65],
+        [-0.879, 41.651],
+      ],
+    };
+    const { unmount } = renderView({
+      fastestGeometry: line,
+      shadedGeometry: line,
+      origin: { lat: 41.65, lng: -0.88 },
+      destination: { lat: 41.651, lng: -0.879 },
+    });
+    act(() => mockMap.loadHandler());
+
+    const layers = mockMap.addLayer.mock.calls.map(([layer]) => layer);
+    const order = layers.map((layer) => layer.id);
+    expect(order.indexOf('shaded')).toBeGreaterThan(order.indexOf('buildings'));
+    expect(order.indexOf('fastest')).toBeGreaterThan(order.indexOf('trees'));
+    const paint = (id) => layers.find((layer) => layer.id === id).paint;
+    expect(paint('shaded')['line-color']).toBe('#1565d8');
+    expect(paint('fastest')['line-color']).toBe('#000000');
+    expect(paint('fastest')['line-dasharray']).toBeDefined();
+
+    expect(
+      mockMarkers.map((marker) => [marker.element.getAttribute('aria-label'), marker.lngLat])
+    ).toEqual([
+      ['Origen', [-0.88, 41.65]],
+      ['Destino', [-0.879, 41.651]],
+    ]);
+    expect(mockMarkers.every((marker) => marker.anchor === 'bottom')).toBe(true);
+    expect(screen.getByText('Más rápida')).toBeInTheDocument();
+
+    unmount();
+    expect(mockMarkers.every((marker) => marker.remove.mock.calls.length > 0)).toBe(true);
+  });
+
+  it('paints both routes by wind and has the wind button of the map', async () => {
+    getShadowArea.mockResolvedValue(area);
+    const onToggleWind = jest.fn();
+    const line = {
+      type: 'LineString',
+      coordinates: [
+        [-0.88, 41.65],
+        [-0.879, 41.651],
+      ],
+    };
+    renderView({
+      fastestGeometry: line,
+      shadedGeometry: line,
+      windStretches: [{ from: 0, to: 1, exposure: 30 }],
+      fastestWindStretches: [{ from: 0, to: 1, exposure: 90 }],
+      hasWind: true,
+      isWindShown: true,
+      onToggleWind,
+    });
+    act(() => mockMap.loadHandler());
+
+    expect(mockSources.wind.setData.mock.calls.at(-1)[0].features).toHaveLength(1);
+    expect(mockSources['fastest-wind'].setData.mock.calls.at(-1)[0].features).toHaveLength(1);
+    expect(mockMap.setLayoutProperty).toHaveBeenLastCalledWith('fastest', 'visibility', 'none');
+    const button = screen.getByRole('button', { name: 'Pintar la ruta según el viento' });
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(button);
+    expect(onToggleWind).toHaveBeenCalledTimes(1);
+  });
+
+  it('has no wind button without «Evitar el viento»', () => {
+    getShadowArea.mockResolvedValue(area);
+    renderView();
+    expect(screen.queryByRole('button', { name: 'Pintar la ruta según el viento' })).toBeNull();
   });
 });
