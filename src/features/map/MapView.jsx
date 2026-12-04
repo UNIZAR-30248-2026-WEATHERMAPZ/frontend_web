@@ -45,15 +45,17 @@ export function MapView({
 }) {
   const [map, setMap] = useState(null);
   const [view3d, setView3d] = useState(null);
-  // «Evitar el viento»: the wind of each stretch of the route seen on the map, and of the main one
-  // in 3D. Only routes that the backend measured with wind carry it.
-  const windRoute = selectedRouteType === 'shaded' && shadedRoute ? shadedRoute : fastestRoute;
-  const hasWind = Boolean(showWind && windRoute?.windStretches);
-  // Off by default: the route keeps its usual colours until the user asks to see the wind.
+  // «Evitar el viento»: the wind of each stretch of both routes, on the map and in 3D. Only routes
+  // that the backend measured with wind carry it.
+  const hasWind = Boolean(showWind && (fastestRoute?.windStretches || shadedRoute?.windStretches));
+  // Off by default: the routes keep their usual colours until the user asks to see the wind. The
+  // button of the map and the one of the 3D view are the same switch.
   const [isWindShown, setIsWindShown] = useState(false);
-  const windStretches = (hasWind && isWindShown && windRoute.windStretches) || null;
-  const windStretches3d =
-    (hasWind && isWindShown && (shadedRoute ?? fastestRoute)?.windStretches) || null;
+  const showsWind = hasWind && isWindShown;
+  const fastestWind = (showsWind && fastestRoute?.windStretches) || null;
+  const shadedWind = (showsWind && shadedRoute?.windStretches) || null;
+  const shownWinds = [fastestWind, shadedWind].filter(Boolean);
+  const toggleWind = () => setIsWindShown((shown) => !shown);
 
   // The 3D view opens on the route, or else on what the map shows.
   function open3d() {
@@ -92,7 +94,8 @@ export function MapView({
           fastestGeometry={fastestRoute?.geometry}
           shadedGeometry={shadedRoute?.geometry}
           selectedRouteType={selectedRouteType}
-          windStretches={windStretches}
+          fastestWindStretches={fastestWind}
+          shadedWindStretches={shadedWind}
           selectedStepGeometry={selectedStepGeometry}
         />
         <LocationMarker point={origin} title="Origen" type="origin" />
@@ -138,7 +141,7 @@ export function MapView({
             className="map-side-button map-wind-button"
             data-tour="map-wind"
             aria-pressed={isWindShown}
-            onClick={() => setIsWindShown((shown) => !shown)}
+            onClick={toggleWind}
             aria-label="Pintar la ruta según el viento"
             title="Pintar la ruta según el viento"
           >
@@ -160,7 +163,11 @@ export function MapView({
                 // Same lines as the 2D map: dashed fastest only next to the alternative.
                 fastestGeometry={shadedRoute ? fastestRoute?.geometry : null}
                 shadedGeometry={(shadedRoute ?? fastestRoute)?.geometry ?? null}
-                windStretches={windStretches3d}
+                windStretches={shadedRoute ? shadedWind : fastestWind}
+                fastestWindStretches={shadedRoute ? fastestWind : null}
+                hasWind={hasWind}
+                isWindShown={isWindShown}
+                onToggleWind={toggleWind}
                 origin={origin}
                 destination={destination}
                 onClose={() => setView3d(null)}
@@ -197,8 +204,8 @@ export function MapView({
             {alternativeLabel}
           </span>
         )}
-        {windStretches &&
-          (isCalmWind(windStretches) ? (
+        {shownWinds.length > 0 &&
+          (shownWinds.every(isCalmWind) ? (
             <span>Viento flojo: no molesta en ningún tramo</span>
           ) : (
             <span>

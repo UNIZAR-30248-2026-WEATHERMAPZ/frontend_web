@@ -178,6 +178,29 @@ describe('MapView', () => {
     expect(screen.getByText(/resguardado/)).toBeInTheDocument();
   });
 
+  it('paints both routes by wind, not only the one the system chose', () => {
+    const line = (lng) => ({
+      type: 'LineString',
+      coordinates: [
+        [-0.89, 41.64],
+        [lng, 41.65],
+      ],
+    });
+    render(
+      <MapView
+        fastestRoute={{ geometry: line(-0.88), windStretches: [{ from: 0, to: 1, exposure: 60 }] }}
+        shadedRoute={{ geometry: line(-0.87), windStretches: [{ from: 0, to: 1, exposure: 20 }] }}
+        selectedRouteType="shaded"
+        showWind
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pintar la ruta según el viento' }));
+
+    // Two routes, and for each one the white border and its stretch.
+    expect(screen.getAllByTestId('route-line')).toHaveLength(6);
+  });
+
   it('opens the guided assistant from a small button of the map column, above «3D» and the wind', () => {
     const open = jest.fn();
     const fastestRoute = {

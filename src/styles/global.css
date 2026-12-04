@@ -4265,7 +4265,25 @@ input:focus-visible {
 .map3d-swatch-shadow { background: rgba(29, 42, 63, 0.55); }
 .map3d-swatch-building { background: #e9e3d7; border: 1px solid #c9c0ae; }
 .map3d-swatch-tree { background: #4e9a58; border-radius: 50%; }
-.map3d-swatch-route { height: 0.3rem; background: var(--green); }
+.map3d-swatch-route { height: 0.35rem; background: #1565d8; box-shadow: 0 0 0 1px #fff; }
+.map3d-swatch-fastest {
+  height: 0.3rem;
+  background: repeating-linear-gradient(90deg, #000 0 0.3rem, transparent 0.3rem 0.45rem);
+}
+.map3d-swatch-origin,
+.map3d-swatch-destination { width: 0.75rem; height: 0.75rem; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); }
+.map3d-swatch-origin { background: var(--green); }
+.map3d-swatch-destination { background: #e0402f; margin-left: 0.4rem; }
+
+/* Origin and destination pins of the 3D view: a drop with a white dot, standing on its point. */
+.map3d-pin { width: 2.6rem; height: 3.4rem; cursor: default; }
+.map3d-pin svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.map3d-pin-ground { fill: rgba(0, 0, 0, 0.35); }
+.map3d-pin-body { stroke: #ffffff; stroke-width: 2.5; filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.45)); }
+.map3d-pin-origin .map3d-pin-body { fill: var(--green); }
+.map3d-pin-destination .map3d-pin-body { fill: #e0402f; }
+.map3d-pin-shine { fill: none; stroke: rgba(255, 255, 255, 0.55); stroke-width: 2.2; stroke-linecap: round; }
+.map3d-pin-dot { fill: #ffffff; }
 
 @media (max-width: 30rem) {
   .map3d-controls { grid-template-columns: auto 1fr; }
@@ -4286,6 +4304,7 @@ input:focus-visible {
 /* Botón «viento», bajo el «3D»: pinta la ruta por tramos según el viento. Solo con «Evitar el
    viento»; apagado por defecto, para que la ruta se vea con sus colores de siempre. */
 .map-wind-button { color: #1f6fb2; }
+.map3d-wind-button { flex: none; width: 44px; height: 44px; pointer-events: auto; }
 
 .map-wind-button[aria-pressed='true'] {
   color: #ffffff;

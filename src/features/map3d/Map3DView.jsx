@@ -53,16 +53,37 @@ const INITIAL_BEARING = -25;
 // Answers kept (tile, day and hour): enough for the animation of a day over a few tiles.
 const MAX_CACHED_TILES = 150;
 
-function pointCollection(points) {
+// Origin and destination: a location pin standing on the map, above the buildings.
+const PIN_LABELS = { origin: 'Origen', destination: 'Destino' };
+
+function pinElement(kind) {
+  const element = document.createElement('div');
+  element.className = `map3d-pin map3d-pin-${kind}`;
+  element.setAttribute('role', 'img');
+  element.setAttribute('aria-label', PIN_LABELS[kind]);
+  element.title = PIN_LABELS[kind];
+  element.innerHTML =
+    '<svg viewBox="0 0 36 48" aria-hidden="true">' +
+    '<ellipse class="map3d-pin-ground" cx="18" cy="45" rx="8" ry="2.6" />' +
+    '<path class="map3d-pin-body" d="M18 2C9.2 2 2 9 2 17.8 2 29.5 18 44 18 44s16-14.5 16-26.2C34 9 26.8 2 18 2Z" />' +
+    '<path class="map3d-pin-shine" d="M9 12.5C10.6 8.6 14 6.3 18 6" />' +
+    '<circle class="map3d-pin-dot" cx="18" cy="17.5" r="6" />' +
+    '</svg>';
+  return element;
+}
+
+// A route painted by stretches of wind, from sheltered to wind in the face; nothing in calm wind.
+function windCollection(geometry, stretches) {
   return {
     type: 'FeatureCollection',
-    features: points
-      .filter(({ point }) => point)
-      .map(({ point, kind }) => ({
-        type: 'Feature',
-        properties: { kind },
-        geometry: { type: 'Point', coordinates: [point.lng, point.lat] },
-      })),
+    features: (!stretches || isCalmWind(stretches)
+      ? []
+      : windStretchLines(geometry, stretches)
+    ).map(({ coordinates, color }) => ({
+      type: 'Feature',
+      properties: { color },
+      geometry: { type: 'LineString', coordinates },
+    })),
   };
 }
 
@@ -73,46 +94,13 @@ function addLayers(map) {
   map.addSource('fastest', { type: 'geojson', data: EMPTY });
   map.addSource('shaded', { type: 'geojson', data: EMPTY });
   map.addSource('wind', { type: 'geojson', data: EMPTY });
-  map.addSource('points', { type: 'geojson', data: EMPTY });
+  map.addSource('fastest-wind', { type: 'geojson', data: EMPTY });
 
   map.addLayer({
     id: 'shadow',
     type: 'fill',
     source: 'shadow',
     paint: { 'fill-color': '#14213a', 'fill-opacity': 0.55 },
-  });
-  map.addLayer({
-    id: 'fastest',
-    type: 'line',
-    source: 'fastest',
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#5f6f86', 'line-width': 5, 'line-dasharray': [1.5, 1.5] },
-  });
-  map.addLayer({
-    id: 'shaded',
-    type: 'line',
-    source: 'shaded',
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#2faa73', 'line-width': 6 },
-  });
-  // «Evitar el viento»: the route painted by stretches, with the colours of the 2D map.
-  map.addLayer({
-    id: 'wind',
-    type: 'line',
-    source: 'wind',
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': ['get', 'color'], 'line-width': 7 },
-  });
-  map.addLayer({
-    id: 'points',
-    type: 'circle',
-    source: 'points',
-    paint: {
-      'circle-radius': 8,
-      'circle-color': ['match', ['get', 'kind'], 'origin', '#2faa73', '#3998dc'],
-      'circle-stroke-color': '#ffffff',
-      'circle-stroke-width': 3,
-    },
   });
   map.addLayer({
     id: 'buildings',
@@ -135,6 +123,53 @@ function addLayers(map) {
       'fill-extrusion-base': ['get', 'base'],
       'fill-extrusion-opacity': 0.95,
     },
+  });
+  // The routes go after the buildings, so they are drawn above them and the buildings do not hide
+  // them; a white edge separates them from the shadow and the roofs.
+  const lineLayout = { 'line-cap': 'round', 'line-join': 'round' };
+  map.addLayer({
+    id: 'fastest-edge',
+    type: 'line',
+    source: 'fastest',
+    layout: lineLayout,
+    paint: { 'line-color': '#ffffff', 'line-width': 9 },
+  });
+  map.addLayer({
+    id: 'fastest',
+    type: 'line',
+    source: 'fastest',
+    layout: { 'line-join': 'round' },
+    paint: { 'line-color': '#000000', 'line-width': 5, 'line-dasharray': [2, 1.2] },
+  });
+  // «Evitar el viento»: the fastest route by stretches too, dashed like the line it covers.
+  map.addLayer({
+    id: 'fastest-wind',
+    type: 'line',
+    source: 'fastest-wind',
+    layout: { 'line-join': 'round' },
+    paint: { 'line-color': ['get', 'color'], 'line-width': 5, 'line-dasharray': [2, 1.2] },
+  });
+  map.addLayer({
+    id: 'shaded-edge',
+    type: 'line',
+    source: 'shaded',
+    layout: lineLayout,
+    paint: { 'line-color': '#ffffff', 'line-width': 12 },
+  });
+  map.addLayer({
+    id: 'shaded',
+    type: 'line',
+    source: 'shaded',
+    layout: lineLayout,
+    paint: { 'line-color': '#1565d8', 'line-width': 7 },
+  });
+  // «Evitar el viento»: the route painted by stretches, with the colours of the 2D map.
+  map.addLayer({
+    id: 'wind',
+    type: 'line',
+    source: 'wind',
+    layout: lineLayout,
+    paint: { 'line-color': ['get', 'color'], 'line-width': 7 },
   });
 }
 
@@ -166,6 +201,10 @@ export default function Map3DView({
   fastestGeometry = null,
   shadedGeometry = null,
   windStretches = null,
+  fastestWindStretches = null,
+  hasWind = false,
+  isWindShown = false,
+  onToggleWind = null,
   origin = null,
   destination = null,
   onClose,
@@ -250,24 +289,32 @@ export default function Map3DView({
     if (!isMapReady || !map) return;
     map.getSource('fastest').setData(featureOf(fastestGeometry));
     map.getSource('shaded').setData(featureOf(shadedGeometry));
-    map.getSource('wind').setData({
-      type: 'FeatureCollection',
-      features: (isCalmWind(windStretches)
-        ? []
-        : windStretchLines(shadedGeometry, windStretches)
-      ).map(({ coordinates, color }) => ({
-        type: 'Feature',
-        properties: { color },
-        geometry: { type: 'LineString', coordinates },
-      })),
-    });
-    map.getSource('points').setData(
-      pointCollection([
-        { point: origin, kind: 'origin' },
-        { point: destination, kind: 'destination' },
-      ])
+    map.getSource('wind').setData(windCollection(shadedGeometry, windStretches));
+    const fastestWind = windCollection(fastestGeometry, fastestWindStretches);
+    map.getSource('fastest-wind').setData(fastestWind);
+    // Painted by wind, the black dashes would show between the coloured ones.
+    map.setLayoutProperty(
+      'fastest',
+      'visibility',
+      fastestWind.features.length ? 'none' : 'visible'
     );
-  }, [isMapReady, fastestGeometry, shadedGeometry, windStretches, origin, destination]);
+  }, [isMapReady, fastestGeometry, shadedGeometry, windStretches, fastestWindStretches]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!isMapReady || !map) return undefined;
+    const markers = [
+      { point: origin, kind: 'origin' },
+      { point: destination, kind: 'destination' },
+    ]
+      .filter(({ point }) => point)
+      .map(({ point, kind }) =>
+        new maplibregl.Marker({ element: pinElement(kind), anchor: 'bottom' })
+          .setLngLat([point.lng, point.lat])
+          .addTo(map)
+      );
+    return () => markers.forEach((marker) => marker.remove());
+  }, [isMapReady, origin, destination]);
 
   // Buildings, trees and shadow of the tiles at the chosen time. Each answer is kept, so the
   // animation of the day runs smoothly the second time. What is shown changes when every tile has
@@ -362,6 +409,21 @@ export default function Map3DView({
           ✕
         </button>
         <h2 id="map3d-title">Vista 3D · sol y sombras</h2>
+        {hasWind && onToggleWind && (
+          // The same switch as the button of the map: both routes painted by wind, or not.
+          <button
+            type="button"
+            className="map-side-button map-wind-button map3d-wind-button"
+            aria-pressed={isWindShown}
+            onClick={onToggleWind}
+            aria-label="Pintar la ruta según el viento"
+            title="Pintar la ruta según el viento"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h8" />
+            </svg>
+          </button>
+        )}
       </header>
 
       <section className="map3d-panel" aria-label="Hora del sol">
@@ -479,7 +541,23 @@ export default function Map3DView({
                 Tu ruta
               </li>
             )}
-            {windStretches && !isCalmWind(windStretches) && (
+            {fastestGeometry && (
+              <li>
+                <i className="map3d-swatch map3d-swatch-fastest" aria-hidden="true" />
+                Más rápida
+              </li>
+            )}
+            {(origin || destination) && (
+              <li>
+                <i className="map3d-swatch map3d-swatch-origin" aria-hidden="true" />
+                Origen
+                <i className="map3d-swatch map3d-swatch-destination" aria-hidden="true" />
+                Destino
+              </li>
+            )}
+            {[windStretches, fastestWindStretches].some(
+              (stretches) => stretches && !isCalmWind(stretches)
+            ) && (
               <li>
                 Resguardado
                 <i className="map3d-swatch legend-wind" aria-hidden="true" />
